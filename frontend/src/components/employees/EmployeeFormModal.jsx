@@ -14,28 +14,43 @@ export function EmployeeFormModal({
   onClose,
   onSuccess,
   existingEmployees = [],
+  reinviteEmployee = null,
 }) {
+  const isReinviteMode = Boolean(reinviteEmployee);
+
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [designation, setDesignation] = useState('');
   const [reportsToId, setReportsToId] = useState('');
+  const [accessLevel, setAccessLevel] = useState(3);
 
   const [errors, setErrors] = useState({});
   const [serverError, setServerError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Reset form state whenever modal is opened
+  // Reset or prefill form state whenever modal is opened
   useEffect(() => {
     if (isOpen) {
-      setFullName('');
-      setEmail('');
-      setDesignation('');
-      setReportsToId('');
+      if (reinviteEmployee) {
+        setFullName(reinviteEmployee.full_name || '');
+        setEmail(reinviteEmployee.email || '');
+        setDesignation(reinviteEmployee.designation || '');
+        setReportsToId(
+          reinviteEmployee.reports_to_id ? String(reinviteEmployee.reports_to_id) : ''
+        );
+        setAccessLevel(reinviteEmployee.access_level || 3);
+      } else {
+        setFullName('');
+        setEmail('');
+        setDesignation('');
+        setReportsToId('');
+        setAccessLevel(3);
+      }
       setErrors({});
       setServerError('');
       setIsSubmitting(false);
     }
-  }, [isOpen]);
+  }, [isOpen, reinviteEmployee]);
 
   const validate = () => {
     const newErrors = {};
@@ -66,23 +81,39 @@ export function EmployeeFormModal({
 
     setIsSubmitting(true);
     try {
-      const payload = {
-        full_name: fullName.trim(),
-        email: email.trim(),
-        designation: designation.trim() || null,
-        reports_to_id: reportsToId ? Number(reportsToId) : null,
-      };
-
-      const response = await api.post('/users/employees', payload);
+      const response = isReinviteMode
+        ? await api.post(`/users/${reinviteEmployee.id}/reinvite`, {
+            full_name: fullName.trim(),
+            designation: designation.trim() || null,
+            reports_to_id: reportsToId ? Number(reportsToId) : null,
+            access_level: accessLevel ? Number(accessLevel) : 3,
+          })
+        : await api.post('/users/employees', {
+            full_name: fullName.trim(),
+            email: email.trim().toLowerCase(),
+            designation: designation.trim() || null,
+            reports_to_id: reportsToId ? Number(reportsToId) : null,
+            access_level: accessLevel ? Number(accessLevel) : 3,
+          });
 
       if (onSuccess) {
-        onSuccess(response.data);
+        onSuccess(response.data, isReinviteMode);
       }
       onClose();
     } catch (err) {
       if (err.response) {
-        const { status, data } = err.response;
-        if (status === 422 && data?.detail) {
+        const { status, data, headers } = err.response;
+        if (status === 429) {
+          const retryAfter = headers?.['retry-after'];
+          const seconds = parseInt(retryAfter, 10);
+          if (!isNaN(seconds) && seconds > 0) {
+            const minutes = Math.max(1, Math.ceil(seconds / 60));
+            const unit = minutes === 1 ? 'minute' : 'minutes';
+            setServerError(`Too many invitations sent. Please try again in about ${minutes} ${unit}.`);
+          } else {
+            setServerError(data?.detail || 'Too many invitations sent. Please try again later.');
+          }
+        } else if (status === 422 && data?.detail) {
           if (Array.isArray(data.detail)) {
             const fieldMsgs = data.detail.map(
               (item) => `${item.loc?.slice(-1)[0] || 'Field'}: ${item.msg}`
@@ -113,7 +144,14 @@ export function EmployeeFormModal({
   };
 
   const reportsToOptions = existingEmployees
-    .filter((emp) => emp.role === 'EMPLOYEE' && emp.is_active !== false)
+    .filter(
+      (emp) =>
+        emp.id !== reinviteEmployee?.id &&
+        emp.role === 'EMPLOYEE' &&
+        emp.is_active !== false &&
+        emp.invitation_status !== 'PENDING' &&
+        emp.invitation_status !== 'REVOKED'
+    )
     .map((emp) => {
       const codeOrEmail = emp.employee_code || emp.email;
       const desigSuffix = emp.designation ? ` — ${emp.designation}` : '';
@@ -127,7 +165,7 @@ export function EmployeeFormModal({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Create New Employee"
+      title={isReinviteMode ? 'Send a New Invite' : 'Create New Employee'}
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={isSubmitting}>
@@ -141,10 +179,10 @@ export function EmployeeFormModal({
             {isSubmitting ? (
               <span className="flex items-center gap-2">
                 <Spinner size="sm" />
-                Creating...
+                {isReinviteMode ? 'Sending Invite...' : 'Creating...'}
               </span>
             ) : (
-              'Create Employee'
+              isReinviteMode ? 'Send New Invite' : 'Create Employee'
             )}
           </Button>
         </>
@@ -178,11 +216,13 @@ export function EmployeeFormModal({
           placeholder="e.g. jane.doe@company.com"
           value={email}
           onChange={(e) => {
+            if (isReinviteMode) return;
             setEmail(e.target.value);
             if (errors.email) setErrors({ ...errors, email: '' });
           }}
           error={errors.email}
-          disabled={isSubmitting}
+          disabled={isSubmitting || isReinviteMode}
+          readOnly={isReinviteMode}
           autoComplete="email"
           required
         />
@@ -220,6 +260,19 @@ export function EmployeeFormModal({
           options={[
             { value: '', label: 'None (Top Level / No Supervisor)' },
             ...reportsToOptions,
+          ]}
+        />
+
+        {/* 5. Access Level */}
+        <Select
+          label="Access Level"
+          value={String(accessLevel)}
+          onChange={(e) => setAccessLevel(Number(e.target.value))}
+          disabled={isSubmitting}
+          options={[
+            { value: '3', label: 'Tier 3 — Employee (Standard)' },
+            { value: '2', label: 'Tier 2 — Supervisor' },
+            { value: '1', label: 'Tier 1 — Admin' },
           ]}
         />
       </form>

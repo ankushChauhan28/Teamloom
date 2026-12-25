@@ -18,6 +18,14 @@
   - `department`: **DOES NOT EXIST** in `EmployeeCreate`.
   - `role`: **DOES NOT EXIST** in `EmployeeCreate`.
 
+### `EmployeeReinvite` Request Schema
+- **Exact Fields**:
+  - `full_name`: `string` (Required)
+  - `reports_to_id`: `integer | null` (Optional, default: `null`)
+  - `designation`: `string | null` (Optional, default: `null`)
+  - `access_level`: `integer | null` (Optional, default: `3`)
+- **Note**: `email` is omitted/read-only and cannot be changed when re-inviting a revoked user.
+
 ### `UserRole` Enum Values
 - **Real Values**: `["ADMIN", "EMPLOYEE"]`
 - There is **no `SUPERVISOR` enum value**.
@@ -123,6 +131,31 @@
     ```
   - **400 Bad Request**: User is not in `PENDING` state.
   - **404 Not Found**: User not found or cross-org.
+
+---
+
+### 4. `POST /users/{user_id}/reinvite`
+- **Summary**: Re-invites a `REVOKED` employee in-place, updating editable details (`full_name`, `designation`, `reports_to_id`, `access_level`), keeping the same `id`, `email`, and `employee_code`, setting `invitation_status = "PENDING"` and `is_active = true`, invalidating any prior invite tokens, and queuing a new invite email.
+- **Security**: Bearer Token (Tier 1 Admin only).
+- **Rate Limit**: Per-admin limit: 30 invitations / hour (`INVITE_RATE_LIMIT_PER_ADMIN=30`, key: `invite:admin:{admin_id}`).
+- **Path Parameters**:
+  - `user_id`: `integer` (Target user ID).
+- **Request Body** (`EmployeeReinvite`):
+  ```json
+  {
+    "full_name": "string",
+    "reports_to_id": null,
+    "designation": null,
+    "access_level": 3
+  }
+  ```
+- **Responses**:
+  - **200 OK** (`EmployeeCreateResponse`): Same shape as `POST /users/employees`, with `invitation_status: "PENDING"` and `delivery_queued: true`.
+  - **400 Bad Request**: User is not in `REVOKED` state (e.g. `PENDING` or `ACTIVE`), or invalid supervisor.
+  - **401 Unauthorized**: Missing or invalid access token.
+  - **403 Forbidden**: Insufficient privileges (not Tier 1 admin).
+  - **404 Not Found**: User does not exist or belongs to another organization.
+  - **429 Too Many Requests**: Admin invitation rate limit exceeded (`"Too many invitations sent."`).
 
 ---
 
