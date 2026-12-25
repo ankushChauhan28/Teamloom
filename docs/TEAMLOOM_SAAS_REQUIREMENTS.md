@@ -1,6 +1,6 @@
 # Teamloom SaaS Requirements: Multi-Tenancy + Billing
 
-Status: requirements locked, Slices 1-3, 4a-4d done, Slice 4e next.
+Status: requirements locked, Slices 1-3, 4a-4e and Slice 5 done, Slice 6 next.
 Scope: turn Teamloom into a multi-company SaaS with pay-first access, packs, subscriptions and invoices. AI features come after this is proven with real-scenario tests.
 
 Items marked **(default)** were not explicitly chosen by the product owner. They are sensible assumptions; change them before implementation if wrong.
@@ -20,8 +20,8 @@ Items marked **(default)** were not explicitly chosen by the product owner. They
 | 4b | Login modes: Admin (email) and Employee (User ID), server-enforced (X3) | Done | 2026-10-03 | Merged to main (PR #6), dual login mode enforcement, 187 tests passing |
 | 4c | Signup + email verification (backend) | Done | 2026-10-04 | Branch feat/slice-4c-signup-verification, POST /auth/signup, POST /auth/verify-email, POST /auth/resend-verification, NFR-3 EmailSender interface, unverified admin login enforcement, unverified signup 7d cleanup, backfill migration n4o5p6q7r8s9, 201 tests passing, 82% coverage |
 | 4d | Frontend: login toggle, signup page, verify-email page, unverified login UX, auth UI polish | Done | 2026-10-07 | Branch feat/slice-4d-frontend-auth, AuthLayout, LoginPage dual-mode toggle with password clearing & Option 2 unverified admin resend helper on 401, SignupPage at /signup (201 check-email state + resend), VerifyEmailPage at /verify-email (single-use StrictMode guard + resend fallback), ChangePasswordPage flash fix, RegisterPage removed, oxlint (0 errors) & vite build green |
-| 4e | Employee invite flow | Pending | | |
-| 5 | Isolation test suite (section 5.A) fully green | Pending | | |
+| 4e | Employee invite flow | Done | 2026-12-25 | Backend + Frontend completed (`q7r8s9t0u1v2` migration, `user_tokens` table, invite/resend/revoke/re-invite/accept-invite, forgot/reset password, universal `tokens_valid_after` session invalidation, `AdminEmployeesPage` invite actions & `/accept-invite`, `/forgot-password`, `/reset-password` pages); `oxlint` (0 errors) & `vite build` green |
+| 5 | Isolation test suite (section 5.A) fully green | Done | 2026-12-25 | Implemented in `tests/test_tenant_isolation.py` and `tests/fixtures_tenant_isolation.py`; full backend suite green (358 tests passing) |
 | 6 | Plans, subscription model, `pending_payment` gating, seat limits (race-safe) | Pending | | |
 | 7 | Payment provider, checkout, webhooks (signature, idempotency) | Pending | | |
 | 8 | Lifecycle: grace period, read-only mode, cancellation, retention and unpaid-signup cleanup jobs | Pending | | |
@@ -33,14 +33,14 @@ Items marked **(default)** were not explicitly chosen by the product owner. They
 
 ### Known Gaps / Deferred to Later Slices
 - `AdminTasksPage` and `AdminLeavesPage` fetch at most 100 records (`limit=100`) and need server-side filtering / paging UI later.
-- There is currently no UI to resend a temporary password or to see email delivery failures (the `POST /users/{user_id}/reset-temp-password` endpoint exists in the backend but has no UI button), to be solved by Slice 4e (Employee invite flow).
+- *(Resolved in Slice 4e)* Temporary password onboarding and `POST /users/{user_id}/reset-temp-password` were removed and replaced with 48-hour single-use invite links (`POST /users/employees`, `resend-invite`, `revoke-invite`, `reinvite`) and 1-hour password reset links (`send-password-reset`, `forgot-password`, `reset-password`), with full UI in `AdminEmployeesPage` and public auth pages.
 - Production needs a real transactional email provider with domain authentication (SPF/DKIM/DMARC) and `EMAIL_BACKEND` explicitly set to `smtp`.
 - Until Slices 6 and 7 are done, a company created by signup is not payment-gated. Do not deploy Slice 4 publicly before then.
 - Admin account recovery (admin loses access to the registered email) has no self-serve path. It will be handled by the operator CLI (Slice 10). A forgot-password flow is not specified yet and needs a decision.
 - Email change is not supported, and additional Tier-1 admins (X8) are deferred.
 
 ### Items Needing Decision / Investigation
-- **Login Rate Limit (Decision)**: The login rate limit (10 requests per 15 minutes per IP) may be too tight for organizations operating behind a single corporate / office NAT IP. Needs a decision on whether to relax the limit, key rate limiting by `{IP, identifier}`, or separate IP rate limiting from account lockout.
+- **Login Rate Limit (Resolved)**: Upgraded to Level 1 dual-key sliding-window rate limiting (`{IP, normalized identifier}` 10/15m + per-IP ceiling 100/15m) with `InMemoryRateLimiter` and `RedisRateLimiter` (`RATE_LIMITER_BACKEND=memory|redis`).
 - **Production Email Logging (Decision)**: Production environments must never use the console email backend or log raw verification tokens/passwords to logs or monitoring systems.
 - **Create Employee Request Latency (Resolved)**: Fixed in PR #10 (branch fix/create-employee-latency): bcrypt password hashing offloaded to threadpool via `asyncio.to_thread`, welcome/reset emails dispatched non-blocking in `BackgroundTasks`. `email_sent=True` means delivery was successfully queued (delivery failures logged to server logs). The create-employee request no longer waits for SMTP, and the only remaining blocking work is the password hash offloaded to a thread.
 

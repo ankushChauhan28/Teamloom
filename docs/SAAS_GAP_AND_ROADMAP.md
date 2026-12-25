@@ -9,7 +9,7 @@
 ### 7.1 Existing Tests & Test Suite Health
 
 #### Test Inventory:
-The automated test suite resides in `/tests` and comprises **21 test files** collecting **308 test cases** (with full 3-role matrix and anti-enumeration coverage in `test_tenant_isolation.py`):
+The automated test suite resides in `/tests` and comprises **22 test files** (plus `conftest.py` and `fixtures_tenant_isolation.py`) collecting **358 test cases** (with full 3-role matrix, Slice 4e invite/re-invite/reset flows, and anti-enumeration coverage in `test_tenant_isolation.py`):
 
 | Test File | Test Type | Focus Area |
 |---|---|---|
@@ -20,6 +20,7 @@ The automated test suite resides in `/tests` and comprises **21 test files** col
 | `tests/test_concurrency.py` | Concurrency Stress | Optimistic locking conflict detection (HTTP 409), 10-digit code collisions |
 | `tests/test_direct_report_scoping.py` | Integration / API | Manager-direct report task and leave scoping rules |
 | `tests/test_employee_creation.py` | Unit & Integration | 10-digit random User ID generation, collision retries, legacy format rejection |
+| `tests/test_invite_flow.py` | Integration / Security | Slice 4e invite, resend, revoke, re-invite, accept-invite, forgot/reset password, rate limits |
 | `tests/test_leaves.py` | Integration / API | Personal leave submission, team leave listing, admin approval/rejection |
 | `tests/test_login_security.py` | Security / Auth | Account lockout thresholds (5 attempts / 15m), rate limiting, timing defense |
 | `tests/test_model_registry.py` | Unit / Regression | Verifies fresh Python subprocess registers all SQLAlchemy models without mapper errors |
@@ -43,19 +44,9 @@ pytest --cov=app --cov-report=term-missing
 ```
 
 #### Actual Test Run Result:
-- **Direct Test Execution Result**: **Failed during session setup** when executed in this environment:
-  ```text
-  RuntimeError: Failed to connect to or create test database 'employee_task_test_db' at postgresql+asyncpg://postgres:***@localhost:5433/postgres.
-  Underlying error: [WinError 1225] The remote computer refused the network connection.
-  Please ensure PostgreSQL is running (e.g., 'docker compose up -d db') and TEST_DATABASE_URL is valid.
-  ```
-- **Root Cause**: The test harness in `tests/conftest.py` has an autouse session fixture (`setup_test_database`) configured to test exclusively against a real PostgreSQL 16 database at `localhost:5433`. Docker Desktop is currently stopped on the host system (`failed to connect to the docker API at npipe:////./pipe/docker_engine`).
-- **Mapper Subprocess Test**: When tested independently in isolation without the database fixture:
-  ```bash
-  python -c "import app.main; from sqlalchemy.orm import configure_mappers; configure_mappers(); print('Mappers successfully configured!')"
-  ```
-  Result: **Exited with code 0** (`Mappers successfully configured!`).
-- **CI Status**: GitHub Actions CI (`.github/workflows/ci.yml`) runs on Ubuntu with an active PostgreSQL 16 service container and is fully green on the latest commit (`54ecc8b`).
+- **Local & CI Execution Result**: **358 passed, 0 failed** when executed against the Docker PostgreSQL 16 test database (`localhost:5433`, `employee_task_test_db`).
+- **Docker Prerequisite**: The test harness in `tests/conftest.py` has an autouse session fixture (`setup_test_database`) configured to test exclusively against a real PostgreSQL 16 database at `localhost:5433`; PostgreSQL must be running (e.g., `docker compose up -d db`).
+- **CI Status**: GitHub Actions CI (`.github/workflows/ci.yml`) runs on Ubuntu with an active PostgreSQL 16 service container alongside `frontend-checks` (`oxlint` + `vite build`).
 
 ---
 
@@ -98,10 +89,9 @@ pytest --cov=app --cov-report=term-missing
 3. **CPU-Intensive Bcrypt Offloading**:
    - Bcrypt hashing is CPU-bound and blocks Python's single-threaded event loop.
    - In `app/services/user_service.py:171` and `reset_employee_temp_password`, password hashing is offloaded to a thread pool via `asyncio.to_thread(hash_password, temp_password)` (resolved in PR #10).
-4. **Missing Database Indexes (Identified Performance Risk)**:
-   - `tasks.assigned_to`: Lacks an index. As tasks accumulate, loading employee dashboards will degrade to table scans.
-   - `tasks(organization_id, status)`: Lacks a composite index for filtered queries.
-   - `leave_requests.employee_id`: Lacks an index.
+4. **Missing Database Indexes (RESOLVED via `o5p6q7r8s9t0` & `q7r8s9t0u1v2`)**:
+   - Added B-tree indexes `ix_tasks_assigned_to`, `ix_leave_requests_employee_id`, `ix_users_reports_to_id`, and composite indexes `ix_tasks_organization_id_status` and `ix_leave_requests_organization_id_status` in migration `o5p6q7r8s9t0`.
+   - Added `ix_users_invitation_status`, `ix_user_tokens_token_hash`, and `ix_user_tokens_user_type_used` in migration `q7r8s9t0u1v2`.
 5. **Frontend Polling**:
    - `AdminTasksPage.jsx` polls `GET /tasks/` every 10 seconds via `setInterval`. While acceptable for small internal teams, this will place continuous query load on the database as concurrent admin users increase.
 
@@ -109,7 +99,7 @@ pytest --cov=app --cov-report=term-missing
 
 ### 7.4 Build and Startup Verification
 - **Frontend Build (`npm run build`)**: **PASSES**. Completed in 2.84s producing production bundle `dist/` without errors.
-- **Frontend Linter (`npm run lint`)**: **PASSES** (0 errors, 1 warning for unused import `api` in `AdminPerformancePage.jsx`).
+- **Frontend Linter (`npm run lint`)**: **PASSES** (`oxlint`: 0 errors, 0 warnings across 51 files).
 - **Backend Application Initialization**: **PASSES**. `app.main:app` loads successfully into Uvicorn, registers all 29 routes, configures SQLAlchemy mappers, and serves `GET /` (HTTP 200) and `GET /docs` (HTTP 200).
 - **Backend Linter (`ruff check .`)**: Fails with 78 style/import order warnings (58 auto-fixable; no functional defects).
 
@@ -135,8 +125,8 @@ The following audit matrix evaluates Teamloom's current codebase against the ind
 | **Rate Limiting** | DDoS protection, brute-force mitigation | **Present** | Level 1 sliding window with compound key `{IP, identifier}` (10/15m) preventing corporate NAT lockout, plus looser per-IP ceiling (100/15m) against spraying. Abstract `RateLimiter` interface with `InMemoryRateLimiter` and stale-key cleanup; `RedisRateLimiter` planned for horizontal multi-worker scaling. |
 | **Security Hardening** | CSRF, XSS, headers, secret management, lockout | **Present** | Constant-time dummy bcrypt verification, account lockout, dual-token revocation blacklist, memory-stored access tokens, `SameSite=Lax` cookies, parameterized SQL queries. |
 | **Legal & Compliance Pages** | Terms of Service, Privacy Policy, refund policy | **Missing** | No legal pages, cookie consent banners, or GDPR/data privacy disclaimers exist in the frontend. |
-| **Onboarding Experience** | Guided setup, product tour, invite workflows | **Present / In Progress** | Signup and email verification complete. Employee onboarding backend migrated to secure 48h single-use invite tokens (`user_tokens`), self-serve password reset, and universal session invalidation via `tokens_valid_after` (Slice 4e PR 1 Backend complete; PR 2 Frontend UI in progress). |
-| **Test Coverage** | Automated unit, integration, and isolation test suite | **Present** | 205 automated tests covering RBAC, concurrency, tenant isolation, and migrations with ~83-87% statement coverage. |
+| **Onboarding Experience** | Guided setup, product tour, invite workflows | **Present** | Signup and email verification complete. Employee invite flow (`POST /users/employees`, `resend-invite`, `revoke-invite`, `reinvite`, `accept-invite`), self-serve password reset (`forgot-password`, `reset-password`), universal session invalidation (`tokens_valid_after`), and frontend UI pages are complete (Slice 4e). |
+| **Test Coverage** | Automated unit, integration, and isolation test suite | **Present** | 358 automated tests covering RBAC, concurrency, invite/reset flows, tenant isolation, and migrations. |
 
 ---
 
@@ -146,7 +136,7 @@ The following audit matrix evaluates Teamloom's current codebase against the ind
 
 1. **Test Suite Inability to Run Without Docker PostgreSQL**
    - **File**: `tests/conftest.py:206`
-   - **Evidence**: `setup_test_database` attempts to connect to `postgresql+asyncpg://postgres:postgres@localhost:5433/postgres` on test session startup. When Docker is down, 100% of the 205 tests fail with `ConnectionRefusedError [WinError 1225]`.
+   - **Evidence**: `setup_test_database` attempts to connect to `postgresql+asyncpg://postgres:postgres@localhost:5433/postgres` on test session startup. When Docker is down, all 358 tests fail with `ConnectionRefusedError [WinError 1225]`.
    - **Risk**: New developers cannot run tests locally unless Docker Desktop is installed and running.
 2. **Broken Legacy Verification Script**
    - **File**: `scripts/test_endpoints.py:52`
@@ -167,14 +157,12 @@ The following audit matrix evaluates Teamloom's current codebase against the ind
 
 1. **Deprecated `User.role` Column**:
    - Column `users.role` is marked deprecated in favor of `access_level`, but remains throughout routes, schemas, and token payloads (`UserRole.ADMIN`, `UserRole.EMPLOYEE`). Needs a clean deprecation refactor.
-2. **Missing Database Indexes**:
-   - `tasks.assigned_to` and `leave_requests.employee_id` lack foreign key indexes.
-   - `tasks(organization_id, status)` lacks a compound index.
+2. **Missing Database Indexes (RESOLVED via `o5p6q7r8s9t0`)**:
+   - `ix_tasks_assigned_to`, `ix_leave_requests_employee_id`, `ix_users_reports_to_id`, `ix_tasks_organization_id_status`, and `ix_leave_requests_organization_id_status` have been added.
 3. **Frontend Server-Side Pagination Controls**:
    - `AdminTasksPage.jsx` and `AdminLeavesPage.jsx` request `limit=100` and do not provide pagination controls (Next/Previous page buttons) to traverse large datasets.
-4. **Unused Imports & Linter Warnings**:
-   - 78 Ruff warnings in backend code (mostly import formatting and modern union syntax).
-   - Unused `api` import in `frontend/src/pages/AdminPerformancePage.jsx`.
+4. **Backend Linter Warnings**:
+   - 78 Ruff warnings in backend code (mostly import formatting and modern union syntax). Frontend `oxlint` passes with 0 errors and 0 warnings.
 5. **Untracked Database Backups in Repository Root**:
    - `backup_before_4c.sql` (56 KB) and `teamloom_backup_before_slice4a.dump` (24 KB) clutter the workspace root and should be purged or archived.
 6. **Broken Legacy Smoke-Test Script (`scripts/test_endpoints.py`)**:
@@ -227,23 +215,16 @@ flowchart TD
 - **C3: Fix `scripts/test_endpoints.py`**: Update line 52 to call `POST /auth/signup` instead of the non-existent `/auth/register`.
 
 #### 2. High Priority (Complete the Commercial SaaS Transition)
-- **H1: Implement Slice 4e (Employee Invite Flow & Self-Serve Password Reset)**:
-  - **Backend (PR 1 - COMPLETED)**:
-    - Replaced admin temporary passwords with cryptographically secure 48-hour single-use invite links and 1-hour password reset links via new `user_tokens` table.
-    - Updated `POST /users/employees` to invite employee in `PENDING` state; added `resend-invite`, `revoke-invite`, and `send-password-reset`. Removed `reset-temp-password`.
-    - Added public `/auth/accept-invite`, `/auth/forgot-password`, `/auth/reset-password` with rate limiting and constant dummy-hash anti-enumeration timing.
-    - Implemented universal session invalidation via `users.tokens_valid_after` rejecting any JWTs issued before password updates.
-    - Added comprehensive test suite (22 unit/integration/concurrency tests in `test_invite_flow.py`, tenant isolation updates).
-  - **Frontend (PR 2 - NEXT)**:
-    - Add invite status badges (`Pending`, `Active`, `Revoked`) and Resend/Revoke/Send Reset action buttons in `AdminEmployeesPage.jsx`.
-    - Build `/accept-invite`, `/forgot-password`, and `/reset-password` public pages.
+- **H1: Implement Slice 4e (Employee Invite Flow & Self-Serve Password Reset)**: **Completed (Resolved)**.
+  - **Backend**: 48-hour single-use invite links, 1-hour password reset links (`user_tokens`), `resend-invite`, `revoke-invite`, `reinvite`, `send-password-reset`, `/auth/accept-invite`, `/auth/forgot-password`, `/auth/reset-password`, universal session invalidation (`tokens_valid_after`), and rate limiting.
+  - **Frontend**: Invite status badges (`Active`, `Invite pending`, `Revoked`), Resend/Revoke/Send a new invite/Send password reset action buttons in `AdminEmployeesPage.jsx`, and `/accept-invite`, `/forgot-password`, `/reset-password` public pages.
 - **H2: Finalize Slice 5 (Acceptance Scenarios Isolation Test Suite)**: **Completed (Resolved)**. Implemented in branch `test/tenant-isolation-suite` with 21 new black-box HTTP tests across all application routes in `tests/test_tenant_isolation.py` and a dedicated, extensible fixture harness in `tests/fixtures_tenant_isolation.py`. Verifies cross-tenant 404 anti-enumeration, strict list and pagination scoping, rejected cross-org write/foreign-key attacks, soft-delete cross-org invisibility, and query/body tenant parameter override neutralization.
 - **H3: Implement Slices 6 & 7 (Billing & Razorpay Integration)**:
   - Introduce `subscriptions` and `invoices` database models.
   - Integrate Razorpay checkout, plan tier gating (`Starter`, `Growth`, `Business`), and webhook signature verification (`razorpay_signature` + idempotency key storage).
   - Gate unverified/unpaid signups (`pending_payment`) to the billing selection screen only.
-- **H4: Add Missing Indexes via Alembic Migration**:
-  - Add indexes on `tasks.assigned_to`, `leave_requests.employee_id`, and composite `tasks(organization_id, status)`.
+- **H4: Add Missing Indexes via Alembic Migration**: **Completed (Resolved via `o5p6q7r8s9t0`)**.
+  - Added `ix_tasks_assigned_to`, `ix_leave_requests_employee_id`, `ix_users_reports_to_id`, `ix_tasks_organization_id_status`, and `ix_leave_requests_organization_id_status`.
 
 #### 3. Medium Priority (Operational Stability & Usability)
 - **M1: Task Soft Delete (Resolved) & Leave Soft Delete (Deferred)**: Task soft delete implemented in `feat/soft-delete-tasks` (`is_deleted`, `deleted_at`, `deleted_by`, version bump). Leave soft delete is deferred because no real leave delete flow exists today; approve, reject, and cancel are status changes.
