@@ -25,7 +25,7 @@ import jwt
 import pytest
 from fastapi import status
 from httpx import AsyncClient
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -1347,4 +1347,193 @@ async def test_deactivate_supervisor_with_pending_direct_report_requires_reassig
 
     await db_session.refresh(sup_user)
     assert sup_user.is_active is False
+
+
+# ==============================================================================
+# Re-invite Revoked Employee Tests
+# ==============================================================================
+
+
+@pytest.mark.asyncio
+async def test_reinvite_revoked_user_success(
+    client: AsyncClient,
+    admin_headers: dict[str, str],
+    employee_user: User,
+    db_session: AsyncSession,
+) -> None:
+    """
+    POST /users/{id}/reinvite on a REVOKED user:
+    1. Reuses the exact same user record (id and employee_code) without increasing user count.
+    2. Updates editable fields (full_name, designation, reports_to_id, access_level) while preserving email.
+    3. Sets invitation_status = 'PENDING' and is_active = True.
+    4. Old invite token remains invalid; new invite token works via POST /auth/accept-invite.
+    5. POST /users/employees with the same email still returns 409 Conflict.
+    """
+    captured_tokens = []
+    with patch(
+        "app.routes.users.send_invite_email",
+        side_effect=lambda email, full_name, employee_code, token, **kw: captured_tokens.append(token) or True,
+    ):
+        create_res = await client.post(
+            "/users/employees",
+            json={
+                "full_name": "Original Name",
+                "email": "reinvite.target@example.com",
+                "designation": "Junior Dev",
+                "access_level": 3,
+            },
+            headers=admin_headers,
+        )
+    assert create_res.status_code == status.HTTP_201_CREATED
+    user_id = create_res.json()["id"]
+    original_code = create_res.json()["employee_code"]
+    old_token = captured_tokens[0]
+
+    count_before = (await db_session.execute(select(func.count(User.id)))).scalar_one()
+
+    # Revoke the invite
+    revoke_res = await client.post(f"/users/{user_id}/revoke-invite", headers=admin_headers)
+    assert revoke_res.status_code == status.HTTP_200_OK
+
+    # Creating a new employee with the same email must still be rejected
+    dup_res = await client.post(
+        "/users/employees",
+        json={"full_name": "Duplicate Attempt", "email": "reinvite.target@example.com"},
+        headers=admin_headers,
+    )
+    assert dup_res.status_code == status.HTTP_400_BAD_REQUEST
+    assert "already exists" in dup_res.json()["detail"].lower()
+
+    # Re-invite the revoked user with updated details
+    with patch(
+        "app.routes.users.send_invite_email",
+        side_effect=lambda email, full_name, employee_code, token, **kw: captured_tokens.append(token) or True,
+    ):
+        reinvite_res = await client.post(
+            f"/users/{user_id}/reinvite",
+            json={
+                "full_name": "Updated Name",
+                "designation": "Senior Dev",
+                "reports_to_id": employee_user.id,
+                "access_level": 2,
+            },
+            headers=admin_headers,
+        )
+    assert reinvite_res.status_code == status.HTTP_200_OK
+    data = reinvite_res.json()
+    assert data["id"] == user_id
+    assert data["employee_code"] == original_code
+    assert data["email"] == "reinvite.target@example.com"
+    assert data["full_name"] == "Updated Name"
+    assert data["designation"] == "Senior Dev"
+    assert data["reports_to_id"] == employee_user.id
+    assert data["access_level"] == 2
+    assert data["invitation_status"] == "PENDING"
+    assert data["delivery_queued"] is True
+
+    # User count must not increase
+    count_after = (await db_session.execute(select(func.count(User.id)))).scalar_one()
+    assert count_after == count_before
+
+    # Verify DB state
+    emp_id = employee_user.id
+    db_session.expire_all()
+    refreshed_user = await db_session.get(User, user_id)
+    assert refreshed_user.employee_code == original_code
+    assert refreshed_user.full_name == "Updated Name"
+    assert refreshed_user.designation == "Senior Dev"
+    assert refreshed_user.reports_to_id == emp_id
+    assert refreshed_user.access_level == 2
+    assert refreshed_user.invitation_status == "PENDING"
+    assert refreshed_user.is_active is True
+
+    # Old token must fail
+    old_accept = await client.post(
+        "/auth/accept-invite",
+        json={"token": old_token, "password": "ValidPassword123!"},
+    )
+    assert old_accept.status_code == status.HTTP_400_BAD_REQUEST
+
+    # New token must work
+    new_token = captured_tokens[1]
+    assert new_token != old_token
+    new_accept = await client.post(
+        "/auth/accept-invite",
+        json={"token": new_token, "password": "ValidPassword123!"},
+    )
+    assert new_accept.status_code == status.HTTP_200_OK
+
+    db_session.expire_all()
+    activated_user = await db_session.get(User, user_id)
+    assert activated_user.invitation_status == "ACTIVE"
+    assert activated_user.is_active is True
+
+
+@pytest.mark.asyncio
+async def test_reinvite_rejects_non_revoked_users(
+    client: AsyncClient,
+    admin_headers: dict[str, str],
+    employee_user: User,
+) -> None:
+    """
+    POST /users/{id}/reinvite rejects PENDING and ACTIVE users with 400 Bad Request.
+    """
+    pending_res = await client.post(
+        "/users/employees",
+        json={"full_name": "Pending User", "email": "pending.reinvite@example.com"},
+        headers=admin_headers,
+    )
+    assert pending_res.status_code == status.HTTP_201_CREATED
+    pending_id = pending_res.json()["id"]
+
+    res_pending = await client.post(
+        f"/users/{pending_id}/reinvite",
+        json={"full_name": "Pending User"},
+        headers=admin_headers,
+    )
+    assert res_pending.status_code == status.HTTP_400_BAD_REQUEST
+
+    res_active = await client.post(
+        f"/users/{employee_user.id}/reinvite",
+        json={"full_name": employee_user.full_name},
+        headers=admin_headers,
+    )
+    assert res_active.status_code == status.HTTP_400_BAD_REQUEST
+
+
+@pytest.mark.asyncio
+async def test_reinvite_cross_org_and_non_admin_rejected(
+    client: AsyncClient,
+    admin_headers: dict[str, str],
+    admin_headers_b: dict[str, str],
+    employee_headers: dict[str, str],
+) -> None:
+    """
+    POST /users/{id}/reinvite rejects non-admin (403) and cross-organization admin (404).
+    """
+    create_res = await client.post(
+        "/users/employees",
+        json={"full_name": "Scoped Revoked", "email": "scoped.revoked@example.com"},
+        headers=admin_headers,
+    )
+    assert create_res.status_code == status.HTTP_201_CREATED
+    user_id = create_res.json()["id"]
+    await client.post(f"/users/{user_id}/revoke-invite", headers=admin_headers)
+
+    # Non-admin (employee) -> 403
+    non_admin_res = await client.post(
+        f"/users/{user_id}/reinvite",
+        json={"full_name": "Scoped Revoked"},
+        headers=employee_headers,
+    )
+    assert non_admin_res.status_code == status.HTTP_403_FORBIDDEN
+
+    # Cross-org admin -> 404
+    cross_org_res = await client.post(
+        f"/users/{user_id}/reinvite",
+        json={"full_name": "Scoped Revoked"},
+        headers=admin_headers_b,
+    )
+    assert cross_org_res.status_code == status.HTTP_404_NOT_FOUND
+
 

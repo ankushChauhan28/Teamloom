@@ -11,6 +11,7 @@ from app.models.user import User, UserRole
 from app.schemas.user import (
     EmployeeCreate,
     EmployeeCreateResponse,
+    EmployeeReinvite,
     ResendInviteResponse,
     RevokeInviteResponse,
     SendPasswordResetResponse,
@@ -225,6 +226,61 @@ async def revoke_invite(
 ):
     await user_service.revoke_invite(db=db, target_user_id=user_id, organization_id=current_admin.organization_id)
     return RevokeInviteResponse()
+
+
+@router.post("/{user_id}/reinvite", response_model=EmployeeCreateResponse)
+async def reinvite_employee(
+    user_id: int,
+    reinvite_in: EmployeeReinvite,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+    current_admin: User = Depends(check_access_level_dependency(1)),
+    rate_limiter: RateLimiter = Depends(get_rate_limiter),
+):
+    """
+    Re-invite a REVOKED employee using the existing user record and User ID.
+    Accessible by Tier 1 only.
+    """
+    invite_key = f"invite:admin:{current_admin.id}"
+    invite_res = await rate_limiter.check_and_increment(
+        invite_key, settings.INVITE_RATE_LIMIT_PER_ADMIN, settings.INVITE_RATE_LIMIT_WINDOW_SECONDS
+    )
+    if not invite_res.allowed:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many invitations sent.",
+            headers={"Retry-After": str(invite_res.retry_after_seconds)},
+        )
+
+    user, raw_token = await user_service.reinvite_employee(
+        db=db,
+        target_user_id=user_id,
+        reinvite_in=reinvite_in,
+        organization_id=current_admin.organization_id,
+    )
+
+    background_tasks.add_task(
+        send_invite_email,
+        email=user.email,
+        full_name=user.full_name,
+        employee_code=user.employee_code,
+        token=raw_token,
+    )
+
+    return EmployeeCreateResponse(
+        id=user.id,
+        full_name=user.full_name,
+        email=user.email,
+        employee_code=user.employee_code,
+        role=user.role,
+        access_level=user.access_level,
+        reports_to_id=user.reports_to_id,
+        designation=user.designation,
+        invitation_status=user.invitation_status,
+        delivery_queued=True,
+        created_at=user.created_at,
+    )
 
 
 @router.post("/{user_id}/send-password-reset", response_model=SendPasswordResetResponse)

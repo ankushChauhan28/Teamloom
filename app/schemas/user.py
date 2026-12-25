@@ -53,6 +53,13 @@ class EmployeeCreate(BaseModel):
         return v
 
 
+class EmployeeReinvite(BaseModel):
+    full_name: str
+    reports_to_id: int | None = None
+    designation: str | None = None
+    access_level: int | None = 3
+
+
 class EmployeeCreateResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

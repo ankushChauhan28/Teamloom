@@ -356,6 +356,7 @@ export function AdminEmployeesPage() {
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [reinviteTarget, setReinviteTarget] = useState(null);
   const [supervisorModalTarget, setSupervisorModalTarget] = useState(null);
   const [removeModalTarget, setRemoveModalTarget] = useState(null);
 
@@ -435,6 +436,19 @@ export function AdminEmployeesPage() {
     }
     console.log('[AdminEmployeesPage] User clicked New Employee button');
     setNotification(null);
+    setReinviteTarget(null);
+    setTimeout(() => {
+      setIsModalOpen(true);
+    }, 0);
+  };
+
+  const handleOpenReinviteModal = (e, emp) => {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    setNotification(null);
+    setReinviteTarget(emp);
     setTimeout(() => {
       setIsModalOpen(true);
     }, 0);
@@ -466,12 +480,14 @@ export function AdminEmployeesPage() {
     }, 0);
   };
 
-  const handleEmployeeCreated = (newEmp) => {
-    console.log('[AdminEmployeesPage] handleEmployeeCreated received new employee:', newEmp);
+  const handleEmployeeCreated = (newEmp, isReinvite = false) => {
+    console.log('[AdminEmployeesPage] handleEmployeeCreated received employee:', newEmp);
     fetchEmployees();
     setNotification({
       variant: 'success',
-      message: `Employee created — ${newEmp.employee_code} (${newEmp.full_name}). Invite sent (queued).`,
+      message: isReinvite
+        ? `New invite sent — ${newEmp.employee_code} (${newEmp.full_name}). Status is now Pending (queued).`
+        : `Employee created — ${newEmp.employee_code} (${newEmp.full_name}). Invite sent (queued).`,
     });
   };
 
@@ -877,9 +893,16 @@ export function AdminEmployeesPage() {
                                 </Button>
                               </>
                             ) : emp.invitation_status === 'REVOKED' ? (
-                              <span className="text-[11px] text-[var(--text-muted)] italic">
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={(e) => handleOpenReinviteModal(e, emp)}
+                                className="text-xs text-[var(--accent)] hover:text-[var(--accent)]"
+                                title="Send a new invite"
+                              >
+                                <Send className="w-3.5 h-3.5 mr-1" />
                                 Send a new invite
-                              </span>
+                              </Button>
                             ) : isActive ? (
                               <>
                                 {/* Change Supervisor Button */}
@@ -944,14 +967,18 @@ export function AdminEmployeesPage() {
         )}
       </main>
 
-      {/* Employee Creation Modal */}
+      {/* Employee Creation / Re-invite Modal */}
       {isModalOpen && (
         <EmployeeFormModal
-          key="create-employee-modal"
+          key={reinviteTarget ? `reinvite-employee-modal-${reinviteTarget.id}` : 'create-employee-modal'}
           isOpen={isModalOpen}
-          onClose={() => setIsModalOpen(false)}
+          onClose={() => {
+            setIsModalOpen(false);
+            setReinviteTarget(null);
+          }}
           onSuccess={handleEmployeeCreated}
           existingEmployees={employees}
+          reinviteEmployee={reinviteTarget}
         />
       )}
 

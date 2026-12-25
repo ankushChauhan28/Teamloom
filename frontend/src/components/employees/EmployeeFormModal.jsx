@@ -14,7 +14,10 @@ export function EmployeeFormModal({
   onClose,
   onSuccess,
   existingEmployees = [],
+  reinviteEmployee = null,
 }) {
+  const isReinviteMode = Boolean(reinviteEmployee);
+
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [designation, setDesignation] = useState('');
@@ -25,19 +28,29 @@ export function EmployeeFormModal({
   const [serverError, setServerError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Reset form state whenever modal is opened
+  // Reset or prefill form state whenever modal is opened
   useEffect(() => {
     if (isOpen) {
-      setFullName('');
-      setEmail('');
-      setDesignation('');
-      setReportsToId('');
-      setAccessLevel(3);
+      if (reinviteEmployee) {
+        setFullName(reinviteEmployee.full_name || '');
+        setEmail(reinviteEmployee.email || '');
+        setDesignation(reinviteEmployee.designation || '');
+        setReportsToId(
+          reinviteEmployee.reports_to_id ? String(reinviteEmployee.reports_to_id) : ''
+        );
+        setAccessLevel(reinviteEmployee.access_level || 3);
+      } else {
+        setFullName('');
+        setEmail('');
+        setDesignation('');
+        setReportsToId('');
+        setAccessLevel(3);
+      }
       setErrors({});
       setServerError('');
       setIsSubmitting(false);
     }
-  }, [isOpen]);
+  }, [isOpen, reinviteEmployee]);
 
   const validate = () => {
     const newErrors = {};
@@ -68,18 +81,23 @@ export function EmployeeFormModal({
 
     setIsSubmitting(true);
     try {
-      const payload = {
-        full_name: fullName.trim(),
-        email: email.trim().toLowerCase(),
-        designation: designation.trim() || null,
-        reports_to_id: reportsToId ? Number(reportsToId) : null,
-        access_level: accessLevel ? Number(accessLevel) : 3,
-      };
-
-      const response = await api.post('/users/employees', payload);
+      const response = isReinviteMode
+        ? await api.post(`/users/${reinviteEmployee.id}/reinvite`, {
+            full_name: fullName.trim(),
+            designation: designation.trim() || null,
+            reports_to_id: reportsToId ? Number(reportsToId) : null,
+            access_level: accessLevel ? Number(accessLevel) : 3,
+          })
+        : await api.post('/users/employees', {
+            full_name: fullName.trim(),
+            email: email.trim().toLowerCase(),
+            designation: designation.trim() || null,
+            reports_to_id: reportsToId ? Number(reportsToId) : null,
+            access_level: accessLevel ? Number(accessLevel) : 3,
+          });
 
       if (onSuccess) {
-        onSuccess(response.data);
+        onSuccess(response.data, isReinviteMode);
       }
       onClose();
     } catch (err) {
@@ -128,6 +146,7 @@ export function EmployeeFormModal({
   const reportsToOptions = existingEmployees
     .filter(
       (emp) =>
+        emp.id !== reinviteEmployee?.id &&
         emp.role === 'EMPLOYEE' &&
         emp.is_active !== false &&
         emp.invitation_status !== 'PENDING' &&
@@ -146,7 +165,7 @@ export function EmployeeFormModal({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Create New Employee"
+      title={isReinviteMode ? 'Send a New Invite' : 'Create New Employee'}
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={isSubmitting}>
@@ -160,10 +179,10 @@ export function EmployeeFormModal({
             {isSubmitting ? (
               <span className="flex items-center gap-2">
                 <Spinner size="sm" />
-                Creating...
+                {isReinviteMode ? 'Sending Invite...' : 'Creating...'}
               </span>
             ) : (
-              'Create Employee'
+              isReinviteMode ? 'Send New Invite' : 'Create Employee'
             )}
           </Button>
         </>
@@ -197,11 +216,13 @@ export function EmployeeFormModal({
           placeholder="e.g. jane.doe@company.com"
           value={email}
           onChange={(e) => {
+            if (isReinviteMode) return;
             setEmail(e.target.value);
             if (errors.email) setErrors({ ...errors, email: '' });
           }}
           error={errors.email}
-          disabled={isSubmitting}
+          disabled={isSubmitting || isReinviteMode}
+          readOnly={isReinviteMode}
           autoComplete="email"
           required
         />

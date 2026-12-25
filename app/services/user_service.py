@@ -18,7 +18,12 @@ from app.core.exceptions import (
 from app.core.security import hash_password
 from app.models.organization import Organization
 from app.models.user import User, UserRole
-from app.schemas.user import EmployeeCreate, UserDeactivateRequest, UserUpdate
+from app.schemas.user import (
+    EmployeeCreate,
+    EmployeeReinvite,
+    UserDeactivateRequest,
+    UserUpdate,
+)
 from app.services import token_service
 from app.services.common import get_scoped_or_404
 
@@ -269,6 +274,67 @@ async def revoke_invite(
     await db.commit()
     await db.refresh(user)
     return user
+
+
+async def reinvite_employee(
+    db: AsyncSession,
+    target_user_id: int,
+    reinvite_in: EmployeeReinvite,
+    organization_id: int | None = None,
+) -> tuple[User, str]:
+    """
+    Re-invites a REVOKED employee using the same user record and User ID:
+    - Verifies user belongs to organization and has invitation_status == 'REVOKED'.
+    - Validates reports_to_id belongs to the same organization and is ACTIVE.
+    - Updates editable fields (full_name, designation, reports_to_id, access_level); email is unchanged.
+    - Sets invitation_status = 'PENDING', is_active = True, is_email_verified = False.
+    - Invalidates any prior INVITE tokens and issues a new 48h INVITE token.
+    - Returns (user, raw_invite_token).
+    """
+    user = await get_scoped_or_404(
+        db=db,
+        model=User,
+        id_val=target_user_id,
+        organization_id=organization_id,
+        error_msg="User not found.",
+    )
+    if user.invitation_status != "REVOKED":
+        raise BadRequestException("Only revoked users can be re-invited.")
+
+    if reinvite_in.reports_to_id is not None:
+        if reinvite_in.reports_to_id == user.id:
+            raise BadRequestException("A user cannot report to themselves.")
+        supervisor = await get_scoped_or_404(
+            db=db,
+            model=User,
+            id_val=reinvite_in.reports_to_id,
+            organization_id=organization_id,
+            error_msg="Reports-to supervisor user not found.",
+        )
+        if supervisor.invitation_status != "ACTIVE" or not supervisor.is_active:
+            raise BadRequestException("Cannot assign a pending, revoked, or inactive user as supervisor.")
+
+    discarded_secret = secrets.token_urlsafe(32)
+    user.hashed_password = await asyncio.to_thread(hash_password, discarded_secret)
+    user.full_name = reinvite_in.full_name
+    user.designation = reinvite_in.designation
+    user.reports_to_id = reinvite_in.reports_to_id
+    user.access_level = reinvite_in.access_level or 3
+    user.invitation_status = "PENDING"
+    user.is_active = True
+    user.is_email_verified = False
+    user.email_verified_at = None
+    user.must_change_password = False
+
+    raw_token = await token_service.generate_user_token(
+        db=db,
+        user_id=user.id,
+        token_type="INVITE",
+        expire_hours=settings.INVITE_TOKEN_EXPIRE_HOURS,
+    )
+    await db.commit()
+    await db.refresh(user)
+    return user, raw_token
 
 
 async def send_password_reset_to_employee(
