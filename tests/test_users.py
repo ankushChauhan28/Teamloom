@@ -201,7 +201,7 @@ async def test_deactivate_and_reactivate_user_flow(
     assert deact_res.status_code == status.HTTP_200_OK
     assert deact_res.json()["is_active"] is False
 
-    # 3. Attempt login with deactivated employee credentials -> 401 Unauthorized with generic error
+    # 3. Attempt login with deactivated employee's CORRECT credentials -> 401 with deactivation message
     login_res = await client.post(
         "/auth/login",
         json={
@@ -211,7 +211,34 @@ async def test_deactivate_and_reactivate_user_flow(
         },
     )
     assert login_res.status_code == status.HTTP_401_UNAUTHORIZED
-    assert login_res.json()["detail"] == "Incorrect credentials."
+    assert (
+        login_res.json()["detail"]
+        == "Your account has been deactivated. Please contact your administrator."
+    )
+
+    # 3b. Attempt login with deactivated employee's WRONG password -> 401 with generic error
+    wrong_pwd_res = await client.post(
+        "/auth/login",
+        json={
+            "identifier": employee_user.employee_code,
+            "password": "wrongpassword999",
+            "mode": "employee",
+        },
+    )
+    assert wrong_pwd_res.status_code == status.HTTP_401_UNAUTHORIZED
+    assert wrong_pwd_res.json()["detail"] == "Incorrect credentials."
+
+    # 3c. Attempt login with unknown User ID -> 401 with generic error
+    unknown_res = await client.post(
+        "/auth/login",
+        json={
+            "identifier": "9999999999",
+            "password": "employeepassword123",
+            "mode": "employee",
+        },
+    )
+    assert unknown_res.status_code == status.HTTP_401_UNAUTHORIZED
+    assert unknown_res.json()["detail"] == "Incorrect credentials."
 
     # 4. Reactivate employee_user -> 200 OK, is_active=True
     react_res = await client.patch(f"/users/{employee_user.id}/reactivate", headers=admin_headers)

@@ -410,7 +410,7 @@ erDiagram
 
 ## 5. Migrations & Schema Drift Audit
 
-The migration chain consists of **18 linear revisions** managed via Alembic:
+The migration chain consists of **19 linear revisions** managed via Alembic:
 
 | Step | Revision ID | Down Revision | Script File | Summary of Changes |
 |:---:|---|---|---|---|

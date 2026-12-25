@@ -82,7 +82,8 @@ Teamloom utilizes a custom **Dual-Token JSON Web Token (JWT)** architecture sign
 - **Anti-Enumeration Timing Protection**:
   - Non-existent user, wrong mode, unverified admin, pending or revoked invite status, deactivated user, locked account, and invalid password all execute `verify_password(password, DUMMY_HASH)` or `verify_password(password, user.hashed_password)` followed by `await db.commit()`.
   - Server response timing and database I/O profiles are indistinguishable.
-  - Returns identical error: HTTP 401 `{"detail": "Incorrect credentials."}`.
+  - Returns HTTP 401 `{"detail": "Incorrect credentials."}` for unknown users, wrong mode, wrong passwords (including for deactivated accounts), `PENDING`/`REVOKED` invites, locked accounts, and unverified admins.
+  - Returns HTTP 401 `{"detail": "Your account has been deactivated. Please contact your administrator."}` **only** when a deactivated `ACTIVE` user enters the **correct** password.
 - **Invitation Status Enforcement**:
   - Pending employees (`invitation_status == "PENDING"`) and revoked invitations (`invitation_status == "REVOKED"`) cannot log in under any circumstances.
   - Attempting to log in with an unaccepted employee code executes the `DUMMY_HASH` timing defense and returns 401 `"Incorrect credentials."` without leaking invite state.
