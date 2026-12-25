@@ -40,7 +40,7 @@ export function Button({
       {...props}
     >
       {loading && <Spinner size={size === 'sm' ? 'sm' : 'md'} />}
-      <span>{children}</span>
+      <span className="inline-flex items-center justify-center">{children}</span>
     </button>
   )
 }

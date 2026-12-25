@@ -228,22 +228,27 @@ async def authenticate_user(db: AsyncSession, login_in: UserLogin) -> User:
         await db.commit()
         raise generic_error
 
-    # 1b. Deactivated user: run bcrypt & commit to match timing and DB I/O profile, return generic error
-    if not user.is_active:
-        verify_password(login_in.password, user.hashed_password)
-        await db.commit()
-        raise generic_error
-
-    # 1c. PENDING or REVOKED invite status: run dummy bcrypt & commit to match timing and DB I/O profile, return generic error
+    # 1b. PENDING or REVOKED invite status: run dummy bcrypt & commit to match timing and DB I/O profile, return generic error
     if user.invitation_status in ("PENDING", "REVOKED"):
         verify_password(login_in.password, DUMMY_HASH)
         await db.commit()
         raise generic_error
 
-    # 1c. Unverified Admin user: run dummy bcrypt & commit to match timing and DB I/O profile, return generic error
+    # 1c. Unverified Admin user: run bcrypt & commit to match timing and DB I/O profile, return generic error
     if login_in.mode == "admin" and not user.is_email_verified:
         verify_password(login_in.password, user.hashed_password)
         await db.commit()
+        raise generic_error
+
+    # 1d. Deactivated user: run bcrypt & commit to match timing and DB I/O profile.
+    # Only reveal deactivation message if the password is correct; wrong password returns generic error.
+    if not user.is_active:
+        password_ok = verify_password(login_in.password, user.hashed_password)
+        await db.commit()
+        if password_ok:
+            raise InvalidCredentialsException(
+                "Your account has been deactivated. Please contact your administrator."
+            )
         raise generic_error
 
     now = datetime.now(UTC)

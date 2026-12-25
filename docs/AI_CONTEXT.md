@@ -45,11 +45,11 @@
       * Implemented `user_tokens` table with SHA-256 token hashing, atomic single-use consumption (`UPDATE ... RETURNING`), type constraint (`INVITE` / `PASSWORD_RESET`), and invalidation.
       * Added `invitation_status` (`PENDING`, `ACTIVE`, `REVOKED`), `invitation_accepted_at`, and `tokens_valid_after` to `users`.
       * Implemented universal session invalidation via `users.tokens_valid_after`: both access tokens (`get_current_user`) and refresh tokens (`refresh_access_token`) reject tokens issued before password changes/resets.
-      * Added admin resend/revoke endpoints (`POST /users/{id}/resend-invite`, `POST /users/{id}/revoke-invite`). Permanently removed `POST /users/{id}/reset-temp-password`.
+      * Added admin resend/revoke/re-invite endpoints (`POST /users/{id}/resend-invite`, `POST /users/{id}/revoke-invite`, `POST /users/{id}/reinvite`). Permanently removed `POST /users/{id}/reset-temp-password`.
       * Added constant dummy-hash timing defense across all recovery and login channels.
       * Added migration `q7r8s9t0u1v2` on top of `p6q7r8s9t0u1` with clean downgrade and verified zero Alembic drift.
       * Comprehensive test suite: 22 new tests in `tests/test_invite_flow.py`, tenant isolation updates in `tests/test_tenant_isolation.py`.
-    * **Frontend (PR 2 on `feat/slice-4e-invite-frontend`)**:
+    * **Frontend (PR 2 & Follow-ups)**:
       * Added public auth pages with "Deep Pine" design system and `AuthLayout`:
         * `/accept-invite?token=...`: new password + confirm with live strength checklist (8+ chars, upper, lower, digit, special), success view linking to login.
         * `/forgot-password`: email form always showing generic anti-enumeration confirmation message and `Retry-After` rate limit handling.
@@ -58,13 +58,13 @@
       * Updated Admin roster (`AdminEmployeesPage`):
         * Employee creation modal strictly constrained to real fields (`full_name`, `email`, `designation`, `reports_to_id`, `access_level`); no temporary password generated or displayed; shows `"Invite sent (queued)"`.
         * Added status badge derived from `invitation_status` (`Active`, `Invite pending`, `Revoked`).
-        * PENDING rows display **Resend invite** and **Revoke invite** action buttons; ACTIVE rows display **Send password reset link** button.
+        * PENDING rows display **Resend invite** and **Revoke invite** action buttons; REVOKED rows display **Send a new invite** button (opens modal prefilled with read-only email and submits `POST /users/{id}/reinvite`); ACTIVE rows display **Send password reset link** button.
         * Handled HTTP 400, 404, and 429 (using `Retry-After`) with clear alerts.
       * Excluded `PENDING` and `REVOKED` users from assignee dropdowns, manager dropdowns, and subordinate reassignment dialogs.
       * Updated password change lifecycle: after `POST /auth/change-password` session revocation, client clears auth state and tokens, redirecting to `/login` with `"Password changed, please log in again."`.
 * **Pending Slices**: Slice 6 (plans & billing), Slices 7–10 (Razorpay billing, lifecycle, invoices, operator CLI), and Slice 11 (go-live checklist).
 * **Alembic Head Revision**: `q7r8s9t0u1v2` (`slice4e_user_tokens_and_invite_fields`).
-* **Test Suite Health**: **316 collected tests** via `pytest --collect-only -q` (100% passing in CI).
+* **Test Suite Health**: **358 collected tests** via `pytest --collect-only -q` (100% passing in CI).
 
 ---
 

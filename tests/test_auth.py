@@ -853,3 +853,43 @@ async def test_logout_without_refresh_cookie_still_revokes_access_token(
     post_res = await client.get("/users/me", headers={"Authorization": f"Bearer {access_token}"})
     assert post_res.status_code == status.HTTP_401_UNAUTHORIZED
     assert "revoked" in post_res.json()["detail"].lower()
+
+
+@pytest.mark.asyncio
+async def test_deactivated_admin_login_messages(
+    client: AsyncClient, admin_user: User, db_session: AsyncSession
+) -> None:
+    """
+    Deactivated admin entering the correct password receives the deactivation message.
+    Wrong password or unknown email still returns 'Incorrect credentials.'.
+    """
+    admin_user.is_active = False
+    await db_session.commit()
+
+    # 1. Correct password -> deactivation message
+    ok_pwd_res = await client.post(
+        "/auth/login",
+        json={"identifier": admin_user.email, "password": "adminpassword123", "mode": "admin"},
+    )
+    assert ok_pwd_res.status_code == status.HTTP_401_UNAUTHORIZED
+    assert (
+        ok_pwd_res.json()["detail"]
+        == "Your account has been deactivated. Please contact your administrator."
+    )
+
+    # 2. Wrong password -> generic error
+    bad_pwd_res = await client.post(
+        "/auth/login",
+        json={"identifier": admin_user.email, "password": "wrongpassword123", "mode": "admin"},
+    )
+    assert bad_pwd_res.status_code == status.HTTP_401_UNAUTHORIZED
+    assert bad_pwd_res.json()["detail"] == "Incorrect credentials."
+
+    # 3. Unknown email -> generic error
+    unknown_res = await client.post(
+        "/auth/login",
+        json={"identifier": "unknown.admin@example.com", "password": "adminpassword123", "mode": "admin"},
+    )
+    assert unknown_res.status_code == status.HTTP_401_UNAUTHORIZED
+    assert unknown_res.json()["detail"] == "Incorrect credentials."
+
