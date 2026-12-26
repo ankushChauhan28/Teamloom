@@ -25,6 +25,7 @@ from app.core.security import (
 from app.models.email_verification_token import EmailVerificationToken
 from app.models.organization import Organization, OrgStatus
 from app.models.revoked_token import RevokedToken
+from app.models.subscription import Subscription, SubscriptionStatus
 from app.models.user import User, UserRole
 from app.schemas.user import PasswordChange, SignupRequest, UserLogin
 from app.services import token_service
@@ -88,7 +89,7 @@ async def signup_organization_and_admin(
         verify_password(signup_in.password, DUMMY_HASH)
         return True, None, None, None
 
-    # Create Organization
+    # Create Organization and initial pending_payment Subscription
     org = Organization(
         name=signup_in.company_name.strip(),
         status=OrgStatus.PENDING_PAYMENT.value,
@@ -96,6 +97,12 @@ async def signup_organization_and_admin(
     )
     db.add(org)
     await db.flush()
+
+    subscription = Subscription(
+        organization_id=org.id,
+        status=SubscriptionStatus.PENDING_PAYMENT.value,
+    )
+    db.add(subscription)
 
     # Create Tier-1 Admin
     hashed_pwd = hash_password(signup_in.password)

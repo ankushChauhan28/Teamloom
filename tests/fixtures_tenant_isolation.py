@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.security import create_access_token, hash_password
 from app.models.leave import LeaveRequest, LeaveStatus
 from app.models.organization import Organization, OrgStatus
+from app.models.subscription import Subscription, SubscriptionStatus
 from app.models.task import Task, TaskPriority, TaskStatus
 from app.models.user import User, UserRole
 
@@ -61,6 +62,12 @@ async def _build_org_context(
     )
     db_session.add(org)
     await db_session.flush()
+    db_session.add(
+        Subscription(
+            organization_id=org.id,
+            status=SubscriptionStatus.ACTIVE.value,
+        )
+    )
 
     admin = User(
         full_name=f"{name} Admin",

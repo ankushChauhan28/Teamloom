@@ -17,6 +17,7 @@ from app.core.exceptions import (
 )
 from app.core.security import hash_password
 from app.models.organization import Organization
+from app.models.subscription import Subscription, SubscriptionStatus
 from app.models.user import User, UserRole
 from app.schemas.user import (
     EmployeeCreate,
@@ -144,6 +145,12 @@ async def create_employee(
             )
             db.add(default_org)
             await db.flush()
+            db.add(
+                Subscription(
+                    organization_id=default_org.id,
+                    status=SubscriptionStatus.ACTIVE.value,
+                )
+            )
             org_id = default_org.id
         organization_id = org_id
 

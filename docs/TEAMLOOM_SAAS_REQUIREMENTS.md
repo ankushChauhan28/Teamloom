@@ -22,7 +22,7 @@ Items marked **(default)** were not explicitly chosen by the product owner. They
 | 4d | Frontend: login toggle, signup page, verify-email page, unverified login UX, auth UI polish | Done | 2026-10-07 | Branch feat/slice-4d-frontend-auth, AuthLayout, LoginPage dual-mode toggle with password clearing & Option 2 unverified admin resend helper on 401, SignupPage at /signup (201 check-email state + resend), VerifyEmailPage at /verify-email (single-use StrictMode guard + resend fallback), ChangePasswordPage flash fix, RegisterPage removed, oxlint (0 errors) & vite build green |
 | 4e | Employee invite flow | Done | 2026-12-25 | Backend + Frontend completed (`q7r8s9t0u1v2` migration, `user_tokens` table, invite/resend/revoke/re-invite/accept-invite, forgot/reset password, universal `tokens_valid_after` session invalidation, `AdminEmployeesPage` invite actions & `/accept-invite`, `/forgot-password`, `/reset-password` pages); `oxlint` (0 errors) & `vite build` green |
 | 5 | Isolation test suite (section 5.A) fully green | Done | 2026-12-25 | Implemented in `tests/test_tenant_isolation.py` and `tests/fixtures_tenant_isolation.py`; full backend suite green (358 tests passing) |
-| 6 | Plans, subscription model, `pending_payment` gating, seat limits (race-safe) | Pending | | |
+| 6 | Plans, subscription model, `pending_payment` gating, seat limits (race-safe) | In Progress | | Slice 6a done (subscription model, plan catalog, migration `r8s9t0u1v2w3`, signup/cleanup wiring, 388 backend tests passing) |
 | 7 | Payment provider, checkout, webhooks (signature, idempotency) | Pending | | |
 | 8 | Lifecycle: grace period, read-only mode, cancellation, retention and unpaid-signup cleanup jobs | Pending | | |
 | 9 | Invoices and Billing UI | Pending | | |
