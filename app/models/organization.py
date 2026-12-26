@@ -32,6 +32,12 @@ class Organization(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     # Relationships
+    subscription = relationship(
+        "Subscription",
+        back_populates="organization",
+        uselist=False,
+        cascade="all, delete-orphan",
+    )
     users = relationship("User", back_populates="organization", cascade="all, delete-orphan")
     tasks = relationship("Task", back_populates="organization", cascade="all, delete-orphan")
     leave_requests = relationship(

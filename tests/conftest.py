@@ -25,6 +25,7 @@ from app.main import app
 from app.models.email_verification_token import EmailVerificationToken  # noqa: F401
 from app.models.leave import LeaveRequest  # noqa: F401
 from app.models.organization import Organization, OrgStatus  # noqa: F401
+from app.models.subscription import Subscription, SubscriptionStatus  # noqa: F401
 from app.models.revoked_token import RevokedToken  # noqa: F401
 from app.models.task import Task  # noqa: F401
 from app.models.user import User, UserRole
@@ -299,6 +300,13 @@ async def test_org(db_session: AsyncSession) -> Organization:
         is_internal=True,
     )
     db_session.add(org)
+    await db_session.flush()
+    db_session.add(
+        Subscription(
+            organization_id=org.id,
+            status=SubscriptionStatus.ACTIVE.value,
+        )
+    )
     await db_session.commit()
     await db_session.refresh(org)
     return org
@@ -378,6 +386,13 @@ async def test_org_b(db_session: AsyncSession) -> Organization:
         is_internal=False,
     )
     db_session.add(org)
+    await db_session.flush()
+    db_session.add(
+        Subscription(
+            organization_id=org.id,
+            status=SubscriptionStatus.ACTIVE.value,
+        )
+    )
     await db_session.commit()
     await db_session.refresh(org)
     return org
