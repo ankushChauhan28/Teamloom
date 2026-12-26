@@ -5,7 +5,7 @@ from app.core.config import settings
 from app.core.email import send_invite_email, send_password_reset_email
 from app.core.exceptions import AuthorizationException
 from app.core.rate_limit import RateLimiter, get_rate_limiter
-from app.core.security import require_password_change_cleared
+from app.core.security import require_password_change_cleared, require_password_change_cleared_allow_unpaid
 from app.db.session import get_db
 from app.models.user import User, UserRole
 from app.schemas.user import (
@@ -32,7 +32,7 @@ router = APIRouter(prefix="/users", tags=["Users"])
 
 @router.get("/me", response_model=UserRead)
 async def get_me(
-    current_user: User = Depends(require_password_change_cleared),
+    current_user: User = Depends(require_password_change_cleared_allow_unpaid),
     db: AsyncSession = Depends(get_db),
 ):
     """

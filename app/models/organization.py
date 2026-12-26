@@ -38,6 +38,11 @@ class Organization(Base):
         uselist=False,
         cascade="all, delete-orphan",
     )
+    audit_logs = relationship(
+        "AuditLog",
+        back_populates="organization",
+        cascade="all, delete-orphan",
+    )
     users = relationship("User", back_populates="organization", cascade="all, delete-orphan")
     tasks = relationship("Task", back_populates="organization", cascade="all, delete-orphan")
     leave_requests = relationship(
