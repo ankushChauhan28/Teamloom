@@ -14,6 +14,7 @@ from app.core.exceptions import (
     AuthorizationException,
     BadRequestException,
     InvalidCredentialsException,
+    PaymentRequiredException,
     ResourceNotFoundException,
     SupervisorDeactivationConflictException,
     UserAlreadyExistsException,
@@ -111,6 +112,14 @@ def supervisor_deactivation_conflict_handler(
             "unresolved_subordinates": exc.unresolved_subordinates,
             "subordinates": exc.unresolved_subordinates,
         },
+    )
+
+
+@app.exception_handler(PaymentRequiredException)
+def payment_required_handler(request: Request, exc: PaymentRequiredException):
+    return JSONResponse(
+        status_code=status.HTTP_402_PAYMENT_REQUIRED,
+        content={"detail": exc.message, "code": exc.code},
     )
 
 

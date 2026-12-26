@@ -17,6 +17,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AuthorizationException
 from app.core.security import require_password_change_cleared
+from app.models.organization import Organization
+from app.models.subscription import Subscription
 from app.models.user import User
 
 
@@ -117,7 +119,16 @@ async def populate_user_effective_cache(user: User, db: AsyncSession) -> Any:
     res = await db.execute(report_ids_stmt)
     report_ids = list(res.scalars().all())
 
+    billing_stmt = (
+        select(Organization.is_internal, Subscription.status)
+        .outerjoin(Subscription, Subscription.organization_id == Organization.id)
+        .where(Organization.id == user.organization_id)
+    )
+    billing_row = (await db.execute(billing_stmt)).first()
+
     user_read = UserRead.model_validate(user)
     user_read.effective_tier = get_user_access_level(user)
     user_read.direct_reports_ids = report_ids
+    user_read.is_internal = bool(billing_row[0]) if billing_row else False
+    user_read.subscription_status = billing_row[1] if billing_row else None
     return user_read

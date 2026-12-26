@@ -1,6 +1,7 @@
 import React from 'react';
 import { Navigate, Outlet } from 'react-router-dom';
 import { useAuthStore } from '../../store/authStore';
+import { isPaymentPending } from '../../lib/billingUtils';
 import { Spinner } from '../ui/Spinner';
 
 export function AdminRoute({ children }) {
@@ -20,6 +21,10 @@ export function AdminRoute({ children }) {
 
   if (user?.must_change_password) {
     return <Navigate to="/change-password" replace />;
+  }
+
+  if (isPaymentPending(user)) {
+    return <Navigate to="/billing" replace />;
   }
 
   if (user?.access_level !== 1 && user?.role !== 'ADMIN') {

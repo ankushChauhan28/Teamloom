@@ -131,6 +131,8 @@ class UserRead(UserBase):
     is_active: bool = True
     created_at: datetime
     invitation_status: str = "ACTIVE"
+    subscription_status: str | None = None
+    is_internal: bool = False
 
 
 UserResponse = UserRead

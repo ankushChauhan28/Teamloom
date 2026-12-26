@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { api } from '../lib/api';
+import { isPaymentPending } from '../lib/billingUtils';
 
 export const useAuthStore = create((set, get) => ({
   user: null,
@@ -73,8 +74,9 @@ export const useAuthStore = create((set, get) => ({
     const cachedReports = userData.direct_reports_ids || userData.direct_reports || [];
     userData.direct_reports = cachedReports;
 
-    // Fetch reports FIRST before setting isLoading: false
-    const reports = !userData.must_change_password ? await get().fetchDirectReports() : [];
+    // Fetch reports FIRST before setting isLoading: false (skip when payment is pending)
+    const shouldFetchReports = !userData.must_change_password && !isPaymentPending(userData);
+    const reports = shouldFetchReports ? await get().fetchDirectReports() : [];
 
     set({
       user: userData,
@@ -127,8 +129,9 @@ export const useAuthStore = create((set, get) => ({
         const userRes = await api.get('/users/me');
         const userData = userRes.data;
 
-        // Fetch reports FIRST before setting isLoading: false
-        const reports = !userData.must_change_password ? await get().fetchDirectReports() : [];
+        // Fetch reports FIRST before setting isLoading: false (skip when payment is pending)
+        const shouldFetchReports = !userData.must_change_password && !isPaymentPending(userData);
+        const reports = shouldFetchReports ? await get().fetchDirectReports() : [];
 
         set({
           user: userData,

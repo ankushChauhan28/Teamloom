@@ -4,7 +4,9 @@ import { useAuthStore } from './store/authStore';
 import { ProtectedRoute } from './components/guards/ProtectedRoute';
 import { PasswordChangeRoute } from './components/guards/PasswordChangeRoute';
 import { AdminRoute } from './components/guards/AdminRoute';
+import { BillingPendingRoute } from './components/guards/BillingPendingRoute';
 import { DirectReportsRoute } from './components/guards/DirectReportsRoute';
+import { isPaymentPending } from './lib/billingUtils';
 import { LoginPage } from './pages/LoginPage';
 import { SignupPage } from './pages/SignupPage';
 import { VerifyEmailPage } from './pages/VerifyEmailPage';
@@ -20,6 +22,7 @@ import { AdminPerformancePage } from './pages/AdminPerformancePage';
 import { LeavesPage } from './pages/LeavesPage';
 import { MyTeamPage } from './pages/MyTeamPage';
 import { MyPerformancePage } from './pages/MyPerformancePage';
+import { BillingPendingPage } from './pages/BillingPendingPage';
 import { Spinner } from './components/ui/Spinner';
 
 // Component to perform role-based root redirection
@@ -27,6 +30,7 @@ function RootRedirect() {
   const { user, isAuthenticated } = useAuthStore();
   if (!isAuthenticated) return <Navigate to="/login" replace />;
   if (user?.must_change_password) return <Navigate to="/change-password" replace />;
+  if (isPaymentPending(user)) return <Navigate to="/billing" replace />;
   return <Navigate to={user?.role === 'ADMIN' ? '/admin/tasks' : '/dashboard'} replace />;
 }
 
@@ -67,6 +71,16 @@ export function App() {
             <PasswordChangeRoute>
               <ChangePasswordPage />
             </PasswordChangeRoute>
+          }
+        />
+
+        {/* Pending Payment / Billing Placeholder Route */}
+        <Route
+          path="/billing"
+          element={
+            <BillingPendingRoute>
+              <BillingPendingPage />
+            </BillingPendingRoute>
           }
         />
 

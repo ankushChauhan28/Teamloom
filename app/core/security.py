@@ -10,9 +10,16 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.exceptions import AuthenticationException, AuthorizationException, BadRequestException
+from app.core.exceptions import (
+    AuthenticationException,
+    AuthorizationException,
+    BadRequestException,
+    PaymentRequiredException,
+)
 from app.db.session import get_db
+from app.models.organization import Organization
 from app.models.revoked_token import RevokedToken
+from app.models.subscription import Subscription, SubscriptionStatus
 from app.models.user import User
 
 
@@ -185,13 +192,44 @@ async def get_current_user(
     return user
 
 
-async def require_password_change_cleared(
+async def require_password_change_cleared_allow_unpaid(
     current_user: User = Depends(get_current_user),
 ) -> User:
     """
-    Dependency that blocks access if current_user.must_change_password is True.
-    Raises AuthorizationException("password_change_required") returning 403.
+    Dependency that blocks access if current_user.must_change_password is True,
+    without enforcing active billing (used for /users/me and billing routes).
     """
     if current_user.must_change_password:
         raise AuthorizationException("password_change_required")
+    return current_user
+
+
+async def enforce_active_billing(db: AsyncSession, user: User) -> None:
+    """
+    Enforces that non-internal organizations have a non-pending_payment subscription.
+    Reads billing state from Subscription.status (not Organization.status).
+    """
+    org = (
+        await db.execute(select(Organization).where(Organization.id == user.organization_id))
+    ).scalar_one_or_none()
+    if org is None:
+        raise PaymentRequiredException()
+    if org.is_internal:
+        return
+
+    sub = (
+        await db.execute(select(Subscription).where(Subscription.organization_id == org.id))
+    ).scalar_one_or_none()
+    if sub is None or sub.status == SubscriptionStatus.PENDING_PAYMENT.value:
+        raise PaymentRequiredException()
+
+
+async def require_password_change_cleared(
+    current_user: User = Depends(require_password_change_cleared_allow_unpaid),
+    db: AsyncSession = Depends(get_db),
+) -> User:
+    """
+    Default authenticated dependency: requires password change cleared AND active billing.
+    """
+    await enforce_active_billing(db=db, user=current_user)
     return current_user

@@ -55,3 +55,15 @@ class SupervisorDeactivationConflictException(AppException):
     ):
         super().__init__(message=message, status_code=409, detail=message)
         self.unresolved_subordinates = unresolved_subordinates or []
+
+
+class PaymentRequiredException(AppException):
+    """Raised when an organization's subscription is pending payment or missing (HTTP 402)."""
+
+    def __init__(
+        self,
+        message: str = "Subscription payment is required to access this resource.",
+        code: str = "payment_required",
+    ):
+        super().__init__(message=message, status_code=402, detail=message)
+        self.code = code
