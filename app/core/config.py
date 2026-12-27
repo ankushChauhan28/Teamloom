@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     EMAIL_VERIFICATION_URL: str | None = None
     SMTP_HOST: str | None = None
     SMTP_PORT: int = 587
+    SMTP_USE_TLS: bool = True
     SMTP_USERNAME: str | None = None
     SMTP_APP_PASSWORD: str | None = None
     SMTP_FROM_EMAIL: str | None = None
