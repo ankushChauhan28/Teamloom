@@ -1,6 +1,6 @@
 param(
     [switch]$KeepStack,
-    [switch]$Rebuild
+    [switch]$NoBuild
 )
 
 $ErrorActionPreference = "Stop"
@@ -45,12 +45,10 @@ try {
     docker compose -p $ComposeProject -f $ComposeFile down -v --remove-orphans | Out-Null
 
     Write-Host "[E2E] Starting isolated E2E stack..."
-    $appImage = docker images -q "teamloom-e2e-e2e_app:latest"
-    $feImage = docker images -q "teamloom-e2e-e2e_frontend:latest"
-    if ($Rebuild -or -not $appImage -or -not $feImage) {
-        docker compose -p $ComposeProject -f $ComposeFile up -d --build
-    } else {
+    if ($NoBuild) {
         docker compose -p $ComposeProject -f $ComposeFile up -d
+    } else {
+        docker compose -p $ComposeProject -f $ComposeFile up -d --build
     }
     if ($LASTEXITCODE -ne 0) { throw "docker compose up failed" }
 
