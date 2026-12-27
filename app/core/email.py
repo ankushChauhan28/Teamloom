@@ -82,7 +82,8 @@ class SMTPEmailSender(EmailSender):
         try:
             smtp_password = settings.SMTP_APP_PASSWORD.replace(" ", "").strip()
             with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=10) as server:
-                server.starttls()
+                if settings.SMTP_USE_TLS:
+                    server.starttls()
                 server.login(settings.SMTP_USERNAME, smtp_password)
                 server.send_message(msg)
             logger.info("Verification email successfully sent via SMTP to %s", email)
@@ -128,7 +129,8 @@ class SMTPEmailSender(EmailSender):
         try:
             smtp_password = settings.SMTP_APP_PASSWORD.replace(" ", "").strip()
             with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=10) as server:
-                server.starttls()
+                if settings.SMTP_USE_TLS:
+                    server.starttls()
                 server.login(settings.SMTP_USERNAME, smtp_password)
                 server.send_message(msg)
             logger.info("Welcome email successfully sent to %s.", email)
@@ -190,7 +192,8 @@ If you did not expect this invitation, please contact your administrator.
         try:
             smtp_password = settings.SMTP_APP_PASSWORD.replace(" ", "").strip()
             with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=10) as server:
-                server.starttls()
+                if settings.SMTP_USE_TLS:
+                    server.starttls()
                 server.login(settings.SMTP_USERNAME, smtp_password)
                 server.send_message(msg)
             logger.info("Invite email successfully sent via SMTP to %s", email)
@@ -244,7 +247,8 @@ If you did not request a password reset, you can safely ignore this email.
         try:
             smtp_password = settings.SMTP_APP_PASSWORD.replace(" ", "").strip()
             with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=10) as server:
-                server.starttls()
+                if settings.SMTP_USE_TLS:
+                    server.starttls()
                 server.login(settings.SMTP_USERNAME, smtp_password)
                 server.send_message(msg)
             logger.info("Password reset email successfully sent via SMTP to %s", email)

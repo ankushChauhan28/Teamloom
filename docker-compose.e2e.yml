@@ -1,0 +1,75 @@
+services:
+  e2e_db:
+    image: postgres:16-alpine
+    restart: "no"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: employee_task_e2e_db
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d employee_task_e2e_db"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  e2e_redis:
+    image: redis:7-alpine
+    restart: "no"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  e2e_mailpit:
+    image: axllent/mailpit:latest
+    restart: "no"
+    command: ["--smtp-auth-accept-any", "--smtp-auth-allow-insecure"]
+    ports:
+      - "18025:8025"
+
+  e2e_app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: "no"
+    ports:
+      - "18000:8000"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@e2e_db:5432/employee_task_e2e_db
+      JWT_SECRET_KEY: e2e_jwt_secret_key_for_isolated_playwright_tests_only_123456
+      JWT_REFRESH_SECRET_KEY: e2e_jwt_refresh_secret_key_for_isolated_playwright_tests_only_123456
+      ACCESS_TOKEN_EXPIRE_MINUTES: "15"
+      REFRESH_TOKEN_EXPIRE_DAYS: "7"
+      COOKIE_SECURE: "false"
+      LOG_LEVEL: INFO
+      EMAIL_BACKEND: smtp
+      SMTP_HOST: e2e_mailpit
+      SMTP_PORT: "1025"
+      SMTP_USE_TLS: "false"
+      SMTP_USERNAME: e2e
+      SMTP_APP_PASSWORD: e2e
+      SMTP_FROM_EMAIL: noreply@teamloom.local
+      FRONTEND_URL: http://localhost:15173
+      CORS_ORIGINS: '["http://localhost:15173"]'
+      RATE_LIMITER_BACKEND: memory
+      REDIS_URL: redis://e2e_redis:6379/0
+    depends_on:
+      e2e_db:
+        condition: service_healthy
+      e2e_redis:
+        condition: service_healthy
+      e2e_mailpit:
+        condition: service_started
+
+  e2e_frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: "no"
+    ports:
+      - "15173:5173"
+    environment:
+      - VITE_API_BASE_URL=http://localhost:18000
+    depends_on:
+      - e2e_app
