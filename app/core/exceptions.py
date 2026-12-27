@@ -67,3 +67,15 @@ class PaymentRequiredException(AppException):
     ):
         super().__init__(message=message, status_code=402, detail=message)
         self.code = code
+
+
+class SeatLimitReachedException(AppException):
+    """Raised when an organization has reached its subscription seat limit (HTTP 403)."""
+
+    def __init__(
+        self,
+        message: str = "Seat limit reached. Please upgrade your plan to add or reactivate users.",
+        code: str = "seat_limit_reached",
+    ):
+        super().__init__(message=message, status_code=403, detail=message)
+        self.code = code

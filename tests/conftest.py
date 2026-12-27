@@ -391,6 +391,7 @@ async def test_org_b(db_session: AsyncSession) -> Organization:
         Subscription(
             organization_id=org.id,
             status=SubscriptionStatus.ACTIVE.value,
+            seat_limit=100,
         )
     )
     await db_session.commit()

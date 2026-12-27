@@ -103,7 +103,12 @@ export function EmployeeFormModal({
     } catch (err) {
       if (err.response) {
         const { status, data, headers } = err.response;
-        if (status === 429) {
+        if (status === 403 && data?.code === 'seat_limit_reached') {
+          setServerError(
+            data?.detail ||
+              'Seat limit reached. Please upgrade your plan to add or re-invite users.'
+          );
+        } else if (status === 429) {
           const retryAfter = headers?.['retry-after'];
           const seconds = parseInt(retryAfter, 10);
           if (!isNaN(seconds) && seconds > 0) {

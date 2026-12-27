@@ -161,7 +161,7 @@ async def test_create_employee_inherits_admin_organization(
     custom_org = Organization(name="Custom Org A", status=OrgStatus.ACTIVE.value, is_internal=False)
     db_session.add(custom_org)
     await db_session.flush()
-    db_session.add(Subscription(organization_id=custom_org.id, status=SubscriptionStatus.ACTIVE.value))
+    db_session.add(Subscription(organization_id=custom_org.id, status=SubscriptionStatus.ACTIVE.value, seat_limit=20))
     await db_session.commit()
     await db_session.refresh(custom_org)
 
@@ -219,7 +219,7 @@ async def test_create_task_inherits_creator_organization(
     custom_org = Organization(name="Task Org B", status=OrgStatus.ACTIVE.value, is_internal=False)
     db_session.add(custom_org)
     await db_session.flush()
-    db_session.add(Subscription(organization_id=custom_org.id, status=SubscriptionStatus.ACTIVE.value))
+    db_session.add(Subscription(organization_id=custom_org.id, status=SubscriptionStatus.ACTIVE.value, seat_limit=20))
     await db_session.commit()
     await db_session.refresh(custom_org)
 
@@ -289,7 +289,7 @@ async def test_create_leave_request_inherits_employee_organization(
     custom_org = Organization(name="Leave Org C", status=OrgStatus.ACTIVE.value, is_internal=False)
     db_session.add(custom_org)
     await db_session.flush()
-    db_session.add(Subscription(organization_id=custom_org.id, status=SubscriptionStatus.ACTIVE.value))
+    db_session.add(Subscription(organization_id=custom_org.id, status=SubscriptionStatus.ACTIVE.value, seat_limit=20))
     await db_session.commit()
     await db_session.refresh(custom_org)
 

@@ -594,7 +594,12 @@ export function AdminEmployeesPage() {
         message: `Employee ${employee.full_name} (${employee.employee_code || employee.email}) has been restored.`,
       });
     } catch (err) {
-      const msg = err.response?.data?.detail || 'Failed to restore employee.';
+      const data = err.response?.data;
+      const msg =
+        err.response?.status === 403 && data?.code === 'seat_limit_reached'
+          ? data?.detail ||
+            'Seat limit reached. Please upgrade your plan to restore this user.'
+          : data?.detail || 'Failed to restore employee.';
       console.error(`[AdminEmployeesPage] Reactivate request failed for User #${employee.id}:`, msg);
       if (err.response?.status === 404) {
         fetchEmployees();

@@ -27,6 +27,7 @@ from app.schemas.user import (
 )
 from app.services import token_service
 from app.services.common import get_scoped_or_404
+from app.services.subscription_service import ensure_seat_available
 
 logger = logging.getLogger(__name__)
 
@@ -165,9 +166,12 @@ async def create_employee(
         if supervisor.invitation_status != "ACTIVE":
             raise BadRequestException("Cannot assign a pending or revoked user as supervisor.")
 
-    # Generate a real bcrypt hash of a random discarded secret
+    # Generate a real bcrypt hash of a random discarded secret BEFORE taking seat lock
     discarded_secret = secrets.token_urlsafe(32)
     hashed_pwd = await asyncio.to_thread(hash_password, discarded_secret)
+
+    # Lock subscription row and verify seat availability in the same transaction
+    await ensure_seat_available(db, organization_id)
 
     max_attempts = 10
     new_user = None
@@ -323,6 +327,8 @@ async def reinvite_employee(
 
     discarded_secret = secrets.token_urlsafe(32)
     user.hashed_password = await asyncio.to_thread(hash_password, discarded_secret)
+    if not user.is_active:
+        await ensure_seat_available(db, user.organization_id)
     user.full_name = reinvite_in.full_name
     user.designation = reinvite_in.designation
     user.reports_to_id = reinvite_in.reports_to_id
@@ -666,6 +672,9 @@ async def reactivate_user(
 
     if target_user.invitation_status == "REVOKED":
         raise BadRequestException("Revoked users cannot be reactivated. Issue a new invite instead.")
+
+    if not target_user.is_active:
+        await ensure_seat_available(db, target_user.organization_id)
 
     target_user.is_active = True
     await db.commit()

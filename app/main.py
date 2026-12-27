@@ -16,6 +16,7 @@ from app.core.exceptions import (
     InvalidCredentialsException,
     PaymentRequiredException,
     ResourceNotFoundException,
+    SeatLimitReachedException,
     SupervisorDeactivationConflictException,
     UserAlreadyExistsException,
 )
@@ -119,6 +120,14 @@ def supervisor_deactivation_conflict_handler(
 def payment_required_handler(request: Request, exc: PaymentRequiredException):
     return JSONResponse(
         status_code=status.HTTP_402_PAYMENT_REQUIRED,
+        content={"detail": exc.message, "code": exc.code},
+    )
+
+
+@app.exception_handler(SeatLimitReachedException)
+def seat_limit_reached_handler(request: Request, exc: SeatLimitReachedException):
+    return JSONResponse(
+        status_code=status.HTTP_403_FORBIDDEN,
         content={"detail": exc.message, "code": exc.code},
     )
 
