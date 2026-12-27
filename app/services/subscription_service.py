@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.exceptions import SeatLimitReachedException
 from app.core.plans import BILLING_CYCLES, calculate_plan_quote
 from app.models.audit_log import AuditLog
 from app.models.organization import Organization
@@ -118,3 +119,68 @@ async def activate_subscription_manually(
     await db.refresh(sub)
     await db.refresh(audit)
     return sub, audit
+
+
+async def ensure_seat_available(db: AsyncSession, organization_id: int) -> None:
+    """
+    Race-safe seat check for adding, reactivating, or re-inviting an active user.
+    - Internal organizations (is_internal=True) bypass seat limits.
+    - Locks the organization's Subscription row with SELECT ... FOR UPDATE, then counts
+      active users (is_active=True, including Tier-1 admin and pending invites) in the
+      same transaction.
+    - Non-internal organizations with no subscription or no seat_limit are refused.
+    """
+    org = (
+        await db.execute(select(Organization).where(Organization.id == organization_id))
+    ).scalar_one_or_none()
+    if org is None:
+        raise SeatLimitReachedException("Organization not found. Cannot verify seat limit.")
+    if org.is_internal:
+        return
+
+    sub = (
+        await db.execute(
+            select(Subscription)
+            .where(Subscription.organization_id == organization_id)
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+    if sub is None or sub.seat_limit is None:
+        raise SeatLimitReachedException(
+            "Your organization does not have an active seat limit configured. "
+            "Please upgrade your plan to add or reactivate users."
+        )
+
+    active_count = (
+        await db.execute(
+            select(func.count(User.id)).where(
+                User.organization_id == organization_id,
+                User.is_active.is_(True),
+            )
+        )
+    ).scalar_one()
+
+    if active_count >= sub.seat_limit:
+        raise SeatLimitReachedException(
+            f"Seat limit reached ({active_count}/{sub.seat_limit} active users). "
+            "Please upgrade your plan to add or reactivate users."
+        )
+
+
+def can_downgrade_to_seat_limit(active_user_count: int, new_seat_limit: int) -> bool:
+    """
+    Pure helper checking whether active users fit inside a new pack's seat limit.
+    """
+    if (
+        isinstance(active_user_count, bool)
+        or not isinstance(active_user_count, int)
+        or active_user_count < 0
+    ):
+        raise ValueError("active_user_count must be a non-negative integer.")
+    if (
+        isinstance(new_seat_limit, bool)
+        or not isinstance(new_seat_limit, int)
+        or new_seat_limit < 1
+    ):
+        raise ValueError("new_seat_limit must be a positive integer.")
+    return active_user_count <= new_seat_limit

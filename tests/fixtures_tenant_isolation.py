@@ -66,6 +66,7 @@ async def _build_org_context(
         Subscription(
             organization_id=org.id,
             status=SubscriptionStatus.ACTIVE.value,
+            seat_limit=100,
         )
     )
 
